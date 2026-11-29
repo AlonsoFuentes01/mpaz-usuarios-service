@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SesionReservasControllerTest {
     private final SesionReservasController controlador = new SesionReservasController(new MockEnvironment()
             .withProperty("mpaz.reservas.docente-clave", "docente-prueba")
-            .withProperty("mpaz.reservas.inspector-clave", "inspector-prueba"));
+            .withProperty("mpaz.reservas.inspector-clave", "inspector-prueba"), org.mockito.Mockito.mock(CuentaReservaRepository.class));
 
     @Test
     void iniciaSesionYRecuperaElPerfilDelServidor() {
