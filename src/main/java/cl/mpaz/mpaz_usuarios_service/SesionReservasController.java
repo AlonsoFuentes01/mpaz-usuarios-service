@@ -27,9 +27,35 @@ class SesionReservasController {
         this.cuentas = cuentas;
     }
 
-    @PostMapping("/registro")
+    @PostMapping(value = "/registro", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    void registrar(@RequestBody Credenciales datos) {
+    void registrar(@RequestParam("usuario") String usuario, @RequestParam("clave") String clave,
+                   @RequestParam("documento") org.springframework.web.multipart.MultipartFile documento) {
+        validarDocumento(documento);
+        registrar(new Credenciales(usuario, clave));
+    }
+
+    private void validarDocumento(org.springframework.web.multipart.MultipartFile documento) {
+        String nombre = documento.getOriginalFilename();
+        String extension = nombre == null ? "" : nombre.toLowerCase(Locale.ROOT);
+        if (documento.isEmpty() || documento.getSize() > 5L * 1024 * 1024 ||
+                !(extension.endsWith(".pdf") || extension.endsWith(".doc") || extension.endsWith(".docx"))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Adjunta un PDF o Word de hasta 5 MB");
+        }
+        try (var archivo = documento.getInputStream()) {
+            byte[] cabecera = archivo.readNBytes(8);
+            byte[] firma = extension.endsWith(".pdf") ? new byte[]{37, 80, 68, 70, 45}
+                    : extension.endsWith(".docx") ? new byte[]{80, 75, 3, 4}
+                    : new byte[]{(byte) 0xd0, (byte) 0xcf, 0x11, (byte) 0xe0, (byte) 0xa1, (byte) 0xb1, 0x1a, (byte) 0xe1};
+            if (cabecera.length < firma.length || !java.util.Arrays.equals(firma, java.util.Arrays.copyOf(cabecera, firma.length))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El contenido no coincide con el tipo de archivo");
+            }
+        } catch (java.io.IOException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No fue posible leer el documento");
+        }
+    }
+
+    void registrar(Credenciales datos) {
         String usuario = normalizar(datos.usuario());
         if (!usuario.matches("[a-z0-9._-]{1,64}@escuela\\.cl")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Usa un correo ficticio @escuela.cl");

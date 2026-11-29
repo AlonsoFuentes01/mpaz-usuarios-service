@@ -14,7 +14,9 @@ class CuentaReservaIntegrationTest {
     @Test
     void registraUnaCuentaDocenteYPermiteCambiarSuClave() {
         var datos = new SesionReservasController.Credenciales("prueba.perfil@escuela.cl", "prueba-inicial");
-        sesiones.registrar(datos);
+        var respaldo = new org.springframework.mock.web.MockMultipartFile("documento", "respaldo.pdf",
+                "application/pdf", "%PDF-1.4".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        sesiones.registrar(datos.usuario(), datos.clave(), respaldo);
         var sesion = sesiones.iniciar(datos);
         assertEquals("SOLICITANTE", sesion.rol());
         assertEquals(409, assertThrows(ResponseStatusException.class, () -> sesiones.registrar(datos))
@@ -28,6 +30,15 @@ class CuentaReservaIntegrationTest {
                 .getStatusCode().value());
         assertEquals("SOLICITANTE", sesiones.iniciar(
                 new SesionReservasController.Credenciales(datos.usuario(), "prueba-nueva")).rol());
+    }
+
+    @Test
+    void exigeUnRespaldoConFormatoPermitido() {
+        var invalido = new org.springframework.mock.web.MockMultipartFile("documento", "respaldo.docx",
+                "application/octet-stream", new byte[]{1, 2, 3});
+        var error = assertThrows(ResponseStatusException.class, () -> sesiones.registrar(
+                "sin.respaldo@escuela.cl", "prueba-inicial", invalido));
+        assertEquals(400, error.getStatusCode().value());
     }
 
     @Test
