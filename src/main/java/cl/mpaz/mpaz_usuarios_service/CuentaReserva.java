@@ -20,6 +20,9 @@ class CuentaReserva {
     @Column(length = 80)
     String nombre;
 
+    @Column(columnDefinition = "TEXT")
+    String fotoPerfil;
+
     protected CuentaReserva() {}
 
     CuentaReserva(String usuario, String hashClave, String nombre) {

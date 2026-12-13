@@ -87,6 +87,32 @@ class CuentaReservaIntegrationTest {
         assertEquals(400, error.getStatusCode().value());
     }
 
+    @Test
+    void actualizarPerfil_guardaNombreYFotoSinCambiarElCorreoNiLaClave() {
+        var datos = new SesionReservasController.Credenciales("prueba.foto@escuela.cl", "prueba-inicial");
+        sesiones.registrar(datos.usuario(), datos.clave(), respaldoPdf(), "Juan");
+        var sesion = sesiones.iniciar(datos);
+        String token = "Bearer " + sesion.token();
+
+        assertEquals(401, assertThrows(ResponseStatusException.class, () ->
+                sesiones.actualizarPerfil(null, new SesionReservasController.CambioPerfil("Juan", null)))
+                .getStatusCode().value());
+        assertEquals(400, assertThrows(ResponseStatusException.class, () ->
+                sesiones.actualizarPerfil(token, new SesionReservasController.CambioPerfil("Juan", "invalida")))
+                .getStatusCode().value());
+
+        var perfil = sesiones.actualizarPerfil(
+                token, new SesionReservasController.CambioPerfil("Juan Pérez", "/9j/2Q==")
+        );
+        assertEquals("Juan Pérez", perfil.nombre());
+        sesiones.actualizarPerfil(token, new SesionReservasController.CambioPerfil("Juan P.", null));
+
+        var actualizado = sesiones.iniciar(datos);
+        assertEquals(datos.usuario(), actualizado.usuario());
+        assertEquals("Juan P.", actualizado.nombre());
+        assertEquals("/9j/2Q==", actualizado.fotoBase64());
+    }
+
     private MockMultipartFile respaldoPdf() {
         return new MockMultipartFile(
                 "documento", "respaldo.pdf", "application/pdf",

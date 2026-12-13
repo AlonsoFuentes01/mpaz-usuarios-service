@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
@@ -14,6 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -109,8 +111,9 @@ class SesionReservasController {
             throw noAutorizado();
         }
 
-        String nombre = cuentas.findById(usuario)
-                .map(cuenta -> cuenta.nombre)
+        var cuenta = cuentas.findById(usuario);
+        String nombre = cuenta
+                .map(docente -> docente.nombre)
                 .filter(valor -> !valor.isBlank())
                 .orElseGet(() -> usuario.split("@", 2)[0]);
 
@@ -120,7 +123,7 @@ class SesionReservasController {
         Identidad identidad = new Identidad(usuario, rol);
         sesiones.put(token, new Sesion(identidad, ahora.plusSeconds(3600)));
 
-        return new Acceso(token, identidad.usuario(), identidad.rol(), nombre);
+        return new Acceso(token, identidad.usuario(), identidad.rol(), nombre, cuenta.map(c -> c.fotoPerfil).orElse(null));
     }
 
     @PostMapping("/actual/clave")
@@ -142,6 +145,48 @@ class SesionReservasController {
                 .orElseGet(() -> new CuentaReserva(usuario, null, null));
         cuenta.hashClave = claves.encode(datos.nueva());
         cuentas.save(cuenta);
+    }
+
+    @PatchMapping("/actual/perfil")
+    @Transactional
+    Perfil actualizarPerfil(
+            @RequestHeader(value = "Authorization", required = false) String authorization,
+            @RequestBody CambioPerfil cambio
+    ) {
+        Identidad identidad = actual(authorization);
+        if (!"SOLICITANTE".equals(identidad.rol())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Perfil reservado para docentes");
+        }
+        CuentaReserva cuenta = cuentas.findById(identidad.usuario())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Usa una cuenta docente registrada"));
+        String nombre = cambio.nombre() == null ? "" : cambio.nombre().strip();
+        if (nombre.isBlank() || nombre.length() > 80) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El nombre debe tener entre 1 y 80 caracteres");
+        }
+        if (cambio.fotoBase64() != null) {
+            validarFoto(cambio.fotoBase64());
+            cuenta.fotoPerfil = cambio.fotoBase64();
+        }
+        cuenta.nombre = nombre;
+        return new Perfil(cuenta.nombre, cuenta.fotoPerfil);
+    }
+
+    private void validarFoto(String contenido) {
+        int limite = 512 * 1024;
+        if (contenido.length() > 4 * ((limite + 2) / 3)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La foto supera 512 KB");
+        }
+
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(contenido);
+        } catch (IllegalArgumentException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La foto no es válida");
+        }
+        if (bytes.length < 4 || bytes.length > limite ||
+                bytes[0] != (byte) 0xff || bytes[1] != (byte) 0xd8 || bytes[2] != (byte) 0xff) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Adjunta una foto JPEG válida de hasta 512 KB");
+        }
     }
 
     @GetMapping("/actual")
@@ -196,7 +241,9 @@ class SesionReservasController {
 
     record Credenciales(String usuario, String clave) {}
     record CambioClave(String actual, String nueva) {}
-    record Acceso(String token, String usuario, String rol, String nombre) {}
+    record Acceso(String token, String usuario, String rol, String nombre, String fotoBase64) {}
+    record CambioPerfil(String nombre, String fotoBase64) {}
+    record Perfil(String nombre, String fotoBase64) {}
     record Identidad(String usuario, String rol) {}
     private record Sesion(Identidad identidad, Instant expira) {}
 }
